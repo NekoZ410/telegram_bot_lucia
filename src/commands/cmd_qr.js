@@ -3,6 +3,7 @@ import { callTelegramApi, setReaction, autoDeleteMessage, escapeTgHtml } from ".
 
 export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
     if (args) {
+        // ===== handle qr generation =====
         ctx.waitUntil(
             (async () => {
                 await setReaction(chatId, message.message_id, "👌", env);

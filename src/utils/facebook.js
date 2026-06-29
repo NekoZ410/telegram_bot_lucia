@@ -213,7 +213,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
     return { url: null, error: errorLogs.join(" -> "), quota: null };
 };
 
-// helper: fetch facebook og url and media list
+// main: fetch facebook og url and media list
 export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
     const DEBUG_NETWORK = false;
     const DEBUG_MEDIA = false;
