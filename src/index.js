@@ -4,6 +4,7 @@ import { handleFbfix } from "./commands/cmd_fbfix.js";
 import { handleTestfbfix } from "./commands/cmd_testfbfix.js";
 import { handleHelp } from "./commands/cmd_help.js";
 import { handleQr } from "./commands/cmd_qr.js";
+import { handleMsgdel } from "./commands/cmd_msgdel.js";
 import { callTelegramApi } from "./utils/telegram.js";
 
 const COMMAND_ROUTER = {
@@ -13,6 +14,7 @@ const COMMAND_ROUTER = {
     testfbfix: handleTestfbfix,
     help: handleHelp,
     qr: handleQr,
+    msgdel: handleMsgdel,
 };
 
 export default {
