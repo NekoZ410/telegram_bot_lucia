@@ -35,7 +35,80 @@ export async function handleInfo({ message, threadId, chatId, request, env, ctx 
         `- Colo (Máy chủ vật lý): ${colo} | ISP: ${asnOrg}\n` +
         `- ID phiên bản triển khai cuối: <code>${versionId}</code>\n`;
 
-    const infoText = segmentSender + segmentPositioning + segmentServer;
+    let segmentPermissions = `\n🛡 <b>Quyền hạn mà em được trao:</b>`;
+    if (chatType === "private") {
+        segmentPermissions += `\n- Cấp độ: <b>Toàn quyền</b> (Trò chuyện riêng tư)`;
+    } else {
+        try {
+            const botId = env.TELEGRAM_BOT_TOKEN.split(":")[0];
+            const [chatRes, memberRes] = await Promise.all([
+                callTelegramApi("getChat", { chat_id: chatId }, env).then((res) => res.json()),
+                callTelegramApi("getChatMember", { chat_id: chatId, user_id: botId }, env).then((res) => res.json()),
+            ]);
+
+            const memberStatus = memberRes.ok ? memberRes.result.status : "Unknown";
+            segmentPermissions += `\n- Cấp độ: <b>${memberStatus.toUpperCase()}</b>`;
+
+            // categorize permissions
+            const isAdmin = memberStatus === "administrator" || memberStatus === "creator";
+            const dp = chatRes.ok && chatRes.result.permissions ? chatRes.result.permissions : {};
+            const ap = isAdmin && memberRes.ok ? memberRes.result : {};
+            const userPermsList = [
+                { raw: "can_send_messages", granted: !!dp.can_send_messages, group: "Create" },
+                { raw: "can_send_audios", granted: !!dp.can_send_audios, group: "Create" },
+                { raw: "can_send_documents", granted: !!dp.can_send_documents, group: "Create" },
+                { raw: "can_send_photos", granted: !!dp.can_send_photos, group: "Create" },
+                { raw: "can_send_videos", granted: !!dp.can_send_videos, group: "Create" },
+                { raw: "can_send_polls", granted: !!dp.can_send_polls, group: "Create" },
+                { raw: "can_add_web_page_previews", granted: !!dp.can_add_web_page_previews, group: "Create" },
+                { raw: "can_change_info", granted: !!dp.can_change_info, group: "Update" },
+                { raw: "can_pin_messages", granted: !!dp.can_pin_messages, group: "Update" },
+                { raw: "can_invite_users", granted: !!dp.can_invite_users, group: "Other" },
+            ];
+
+            const adminPermsList = [
+                { raw: "can_post_messages", granted: !!ap.can_post_messages, group: "Create" }, // channel only
+                { raw: "can_change_info", granted: !!ap.can_change_info, group: "Update" },
+                { raw: "can_edit_messages", granted: !!ap.can_edit_messages, group: "Update" }, // channel only
+                { raw: "can_pin_messages", granted: !!ap.can_pin_messages, group: "Update" },
+                { raw: "can_promote_members", granted: !!ap.can_promote_members, group: "Update" },
+                { raw: "can_restrict_members", granted: !!ap.can_restrict_members, group: "Update" },
+                { raw: "can_delete_messages", granted: !!ap.can_delete_messages, group: "Delete" },
+                { raw: "can_invite_users", granted: !!ap.can_invite_users, group: "Other" },
+                { raw: "can_manage_chat", granted: !!ap.can_manage_chat, group: "Other" },
+                { raw: "is_anonymous", granted: !!ap.is_anonymous, group: "Other" },
+            ];
+
+            // group permissions by category
+            const renderGroupedList = (list) => {
+                const groups = { Create: [], Read: [], Update: [], Delete: [], Other: [] };
+                list.forEach((p) => {
+                    if (groups[p.group]) groups[p.group].push(p);
+                });
+
+                let output = "";
+                for (const [groupName, perms] of Object.entries(groups)) {
+                    if (perms.length > 0) {
+                        perms.sort((a, b) => a.raw.localeCompare(b.raw)); // sort alphabetically
+                        perms.forEach((p) => (output += `${p.granted ? "✅" : "❌"} <code>${p.raw}</code>\n`));
+                    }
+                }
+                return output.trim();
+            };
+
+            // render permissions
+            if (chatType !== "channel") segmentPermissions += `\n- Quyền <b>USER</b>:\n${renderGroupedList(userPermsList)}`;
+            else segmentPermissions += `\n- Quyền <b>USER</b>:\n(Không áp dụng cho Channel)`;
+
+            if (isAdmin) segmentPermissions += `\n- Quyền <b>ADMIN</b>:\n${renderGroupedList(adminPermsList)}`;
+        } catch (error) {
+            segmentPermissions += `- Lỗi: Không thể trích xuất do lỗi API.`;
+        }
+
+        segmentPermissions += `\n`;
+    }
+
+    const infoText = segmentSender + segmentPositioning + segmentServer + segmentPermissions;
 
     // clean up messages button
     const callbackDataPayload = `del_msg|${message.message_id}`;
