@@ -641,9 +641,18 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
             let safeCaption = caption;
 
             if (caption.length > maxLength) {
-                safeCaption = caption.substring(0, maxLength) + "...";
+                let cutPos = maxLength;
+                if (caption.charCodeAt(cutPos - 1) >= 0xd800 && caption.charCodeAt(cutPos - 1) <= 0xdbff) cutPos--; // safe truncate for surrogate pairs
+                safeCaption = caption.substring(0, cutPos) + "...";
                 isTruncated = true;
             }
+
+            if (typeof safeCaption.toWellFormed === "function") {
+                safeCaption = safeCaption.toWellFormed();
+            } else {
+                safeCaption = safeCaption.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, "").replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1"); // safe truncate for surrogate pairs
+            }
+
             resultText += `${captionText}\n<i>${escapeTgHtml(safeCaption)}</i>`;
 
             if (isTruncated) resultText += truncationMsg;
