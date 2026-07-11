@@ -1,5 +1,6 @@
 import { fetchFacebookOgUrl, fetchVideoWithFallback } from "../utils/facebook.js";
 import { callTelegramApi, autoDeleteMessage, setReaction, escapeTgHtml } from "../utils/telegram.js";
+import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 
 export async function handleFbfix({ env, ctx, chatId, threadId, message, args }) {
     if (args) {
@@ -21,7 +22,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
             // ===== send message based on post type =====
             ctx.waitUntil(
                 (async () => {
-                    await setReaction(chatId, message.message_id, "👌", env); // feedback reaction
+                    await setReaction(chatId, message.message_id, REACTIONS.success, env); // feedback reaction
 
                     try {
                         let userDisplay = null;
@@ -173,14 +174,15 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                             if (jsonResponse && !jsonResponse.ok) throw new Error(`Telegram Error: ${jsonResponse.description}`); // if fallback fails, throw error
                         }
 
-                        if (tgErrorLog) ctx.waitUntil(setReaction(chatId, message.message_id, "😢", env)); // feedback reaction
+                        if (tgErrorLog) ctx.waitUntil(setReaction(chatId, message.message_id, REACTIONS.error, env)); // feedback reaction
                     } catch (e) {
-                        await setReaction(chatId, message.message_id, "😭", env); // feedback reaction
+                        await setReaction(chatId, message.message_id, REACTIONS.crash, env); // feedback reaction
 
                         const errorMsg =
                             e.message.includes("❌") ?
-                                e.message + "\n\n<b>[Thông báo sẽ tự động xoá sau 10s.]</b>"
-                            :   "❌ Lỗi không xác định khi tải nội dung. Mạng không ổn định hoặc facebook đã đổi thuật toán!\n\n<b>[Thông báo sẽ tự động xoá sau 10s.]</b>";
+                                `${e.message}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`
+                            :   `${SYSTEM_DIALOGS.crashErr} <code>${escapeTgHtml(e.message)}</code>\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`;
+
                         const payload = {
                             chat_id: chatId,
                             text: `${errorMsg}`,
@@ -205,16 +207,17 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
     // when no args
     ctx.waitUntil(
         (async () => {
-            await setReaction(chatId, message.message_id, "😢", env); // feedback reaction
+            await setReaction(chatId, message.message_id, REACTIONS.error, env); // feedback reaction
+
+            const syntaxMsg = 
+                `⚠️ <b>Không tìm thấy link Facebook hợp lệ!</b>\n\n` +
+                `${SYSTEM_DIALOGS.syntaxErrNotice}\n` +
+                `- ${COMMAND_SPECIFICS.fbfix.usage1}\n\n` +
+                `${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
             const payload = {
                 chat_id: chatId,
-                text:
-                    `⚠️ <b>Sai cú pháp!</b>\n\n` +
-                    `Vui lòng sử dụng cú pháp:\n` +
-                    `<code>/testfbfix &lt;facebookUrl&gt;</code>\n` +
-                    `<code>/testfbfix@uruha_lucia_bot &lt;facebookUrl&gt;</code>\n\n` +
-                    `<b>[Thông báo sẽ tự động xoá sau 10s.]</b>`,
+                text: syntaxMsg,
                 parse_mode: "HTML",
                 reply_parameters: { message_id: message.message_id },
             };

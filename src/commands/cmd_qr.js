@@ -1,12 +1,13 @@
 import { Buffer } from "node:buffer";
 import { callTelegramApi, setReaction, autoDeleteMessage, escapeTgHtml } from "../utils/telegram.js";
+import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 
 export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
     if (args) {
         // ===== handle qr generation =====
         ctx.waitUntil(
             (async () => {
-                await setReaction(chatId, message.message_id, "👌", env);
+                await setReaction(chatId, message.message_id, REACTIONS.success, env);
 
                 try {
                     if (args.length > 1000) throw new Error(`❌ <b>Nội dung quá dài!</b>\n\nVui lòng nhập dưới 1000 ký tự.`);
@@ -45,11 +46,7 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                             const ratioDiff = Math.abs(imgWidth - imgHeight) / Math.max(imgWidth, imgHeight);
                             // if error ratio > 15%
                             if (ratioDiff > 0.15) {
-                                throw new Error(
-                                    `❌ <b>Ảnh đính kèm không có tỷ lệ 1:1 (vuông).</b>\n\n` +
-                                        `💡 <b>Mẹo:</b>\n` +
-                                        `- Sử dụng công cụ chỉnh sửa ảnh (Crop) có sẵn của Telegram để cắt thành hình vuông trước khi gửi.`,
-                                );
+                                throw new Error(`❌ <b>Ảnh đính kèm không có tỷ lệ 1:1 (vuông).</b>\n\n` + `${SYSTEM_DIALOGS.tips} ${COMMAND_SPECIFICS.qr.tips1}`);
                             }
                         }
 
@@ -104,12 +101,13 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
 
                     if (!jsonResponse.ok) throw new Error(`Lỗi gửi ảnh Telegram: ${jsonResponse.description}`);
                 } catch (e) {
-                    await setReaction(chatId, message.message_id, "😭", env);
+                    await setReaction(chatId, message.message_id, REACTIONS.crash, env);
 
                     const errorMsg =
                         e.message.includes("❌") ?
-                            e.message + "\n\n<b>[Thông báo sẽ tự động xoá sau 10s.]</b>"
-                        :   `❌ Lỗi hệ thống: <code>${escapeTgHtml(e.message)}</code>\n\n<b>[Thông báo sẽ tự động xoá sau 10s.]</b>`;
+                            `${e.message}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`
+                        :   `${SYSTEM_DIALOGS.sysErr} <code>${escapeTgHtml(e.message)}</code>\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`;
+
                     const payload = {
                         chat_id: chatId,
                         text: errorMsg,
@@ -133,19 +131,20 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
     // when no args
     ctx.waitUntil(
         (async () => {
-            await setReaction(chatId, message.message_id, "😢", env); // feedback reaction
+            await setReaction(chatId, message.message_id, REACTIONS.error, env);
+
+            const syntaxMsg =
+                `${SYSTEM_DIALOGS.syntaxErr}\n\n` +
+                `${SYSTEM_DIALOGS.syntaxErrNotice}\n` +
+                `- ${COMMAND_SPECIFICS.qr.usage1}\n\n` +
+                `${SYSTEM_DIALOGS.advanced}\n` +
+                `- ${COMMAND_SPECIFICS.qr.advanced1}\n\n` +
+                `${SYSTEM_DIALOGS.tips} ${COMMAND_SPECIFICS.qr.tips1}\n\n` +
+                `${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
             const payload = {
                 chat_id: chatId,
-                text:
-                    `⚠️ <b>Sai cú pháp!</b>\n\n` +
-                    `Vui lòng sử dụng cú pháp:\n` +
-                    `<code>/qr &lt;nội dung&gt;</code>\n\n` +
-                    `🛠 <b>Nâng cao:</b>\n` +
-                    `- Có thể chèn ảnh tỷ lệ 1:1 (vuông) vào giữa để tạo logo cá nhân hoá, hỗ trợ cả <b>Gửi nhanh</b> và <b>Gửi dưới dạng tài liệu</b>.\n\n` +
-                    `💡 <b>Mẹo:</b>\n` +
-                    `- Sử dụng công cụ chỉnh sửa ảnh (crop) có sẵn của Telegram để cắt thành hình vuông trước khi gửi.\n` +
-                    `<b>[Thông báo sẽ tự động xoá sau 10s.]</b>`,
+                text: syntaxMsg,
                 parse_mode: "HTML",
                 reply_parameters: { message_id: message.message_id },
             };

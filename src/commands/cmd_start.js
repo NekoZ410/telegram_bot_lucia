@@ -1,8 +1,9 @@
 import { callTelegramApi, setReaction } from "../utils/telegram.js";
 import { createInlineKeyboard } from "../utils/telegram.js";
+import { REACTIONS } from "../utils/messages.js";
 
 export async function handleStart({ env, ctx, chatId, threadId, message }) {
-    ctx.waitUntil(setReaction(chatId, message.message_id, "👌", env)); // feedback reaction
+    ctx.waitUntil(setReaction(chatId, message.message_id, REACTIONS.success, env)); // feedback reaction
 
     // clean up messages button
     const callbackDataPayload = `del_msg|${message.message_id}`;

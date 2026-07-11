@@ -1,19 +1,14 @@
 import { callTelegramApi, setReaction, createInlineKeyboard } from "../utils/telegram.js";
+import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 
 export async function handleHelp({ env, ctx, chatId, threadId, message }) {
-    ctx.waitUntil(setReaction(chatId, message.message_id, "👌", env)); // feedback reaction
+    ctx.waitUntil(setReaction(chatId, message.message_id, REACTIONS.success, env)); // feedback reaction
 
-    const helpText =
-        `🛠 <b>Các lệnh của Lucia:</b>\n` +
-        `- <code>/start</code>: Lời chào từ hệ thống\n` +
-        `- <code>/help</code>: Hiển thị danh sách lệnh (bảng này)\n` +
-        `- <code>/info</code>: Xem thông tin từ bot\n` +
-        `- <code>/fbfix &lt;url&gt;</code>: Trả về preview, ảnh hoặc video, kèm thông tin (phần lớn) bài viết\n` +
-        `- <code>/qr &lt;text&gt;</code>: Tạo mã QR từ văn bản, có thể thêm logo cá nhân hoá đi kèm\n` +
-        // `<code>/testfbfix &lt;url&gt;</code> - Môi trường thử nghiệm tính năng fbfix mới\n` +
-        `\n` +
-        `💡 <b>Mẹo:</b>\n` +
-        `- Sử dụng phím <b>Tab</b> trên máy tính, hoặc <b>nhấn giữ lệnh</b> trên điện thoại để hoàn thành cú pháp gọi nhưng không không gửi đi, để sau đó có thể điển tham số.`;
+    let helpText = `🛠 <b>Các lệnh của Lucia:</b>\n`;
+    for (const [cmd, guide] of Object.entries(COMMAND_SPECIFICS)) {
+        if (guide.desc1) helpText += `- <code>/${cmd}</code>: ${guide.desc1}\n`;
+    }
+    helpText += `\n${SYSTEM_DIALOGS.tips}\n- ${COMMAND_SPECIFICS.help.tips1}`;
 
     // clean up messages button
     const callbackDataPayload = `del_msg|${message.message_id}`;
