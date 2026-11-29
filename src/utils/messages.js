@@ -36,10 +36,6 @@ export const COMMAND_SPECIFICS = {
         usage1: "<code>/fbfix &lt;facebook_url&gt;</code>",
         desc1: "Trả về preview, ảnh hoặc video, kèm thông tin bài viết.",
     },
-    testfbfix: {
-        usage1: "<code>/testfbfix &lt;facebook_url&gt;</code>",
-        desc1: "Môi trường thử nghiệm tính năng fbfix.",
-    },
     qr: {
         usage1: "<code>/qr &lt;nội dung&gt;</code>",
         desc1: "Tạo mã QR từ văn bản, có thể thêm logo cá nhân hoá đi kèm.",
