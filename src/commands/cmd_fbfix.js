@@ -1,6 +1,7 @@
 import { fetchFacebookOgUrl, fetchVideoWithFallback } from "../utils/facebook.js";
-import { callTelegramApi, autoDeleteMessage, setReaction, escapeTgHtml } from "../utils/telegram.js";
+import { callTelegramApi, setReaction, sendTempError, escapeTgHtml } from "../utils/telegram.js";
 import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
+import { getKV, setKV } from "../utils/kv.js";
 
 export async function handleFbfix({ env, ctx, chatId, threadId, message, args }) {
     if (args) {
@@ -22,12 +23,22 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
             // ===== send message based on post type =====
             ctx.waitUntil(
                 (async () => {
-                    await setReaction(chatId, message.message_id, REACTIONS.success, env); // feedback reaction
-
                     try {
                         let userDisplay = null;
-                        const result = await fetchFacebookOgUrl(matchUrl[0], userDisplay);
-                        if (result.text.includes("❌")) throw new Error(result.text); // if fetch fails, throw error
+                        const kv = env.telegram_bot_lucia_kv;
+                        let cacheKey = null;
+                        try {
+                            const parsedInput = new URL(matchUrl[0]);
+                            ["fbclid", "mibextid", "rdid", "share_url"].forEach((p) => parsedInput.searchParams.delete(p));
+                            cacheKey = `fbfix:${parsedInput.toString()}`;
+                        } catch (e) {}
+
+                        let result = kv && cacheKey ? await getKV(kv, cacheKey, "json") : null;
+                        if (!result) {
+                            result = await fetchFacebookOgUrl(matchUrl[0], userDisplay);
+                            if (result.text.includes("❌")) throw new Error(result.text); // if fetch fails, throw error
+                            if (kv && cacheKey) ctx.waitUntil(setKV(kv, cacheKey, result, 3600));
+                        }
 
                         let isMediaSentSuccess = false;
                         let tgErrorLog = "";
@@ -174,7 +185,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                             if (jsonResponse && !jsonResponse.ok) throw new Error(`Telegram Error: ${jsonResponse.description}`); // if fallback fails, throw error
                         }
 
-                        if (tgErrorLog) ctx.waitUntil(setReaction(chatId, message.message_id, REACTIONS.error, env)); // feedback reaction
+                        await setReaction(chatId, message.message_id, tgErrorLog ? REACTIONS.error : REACTIONS.success, env); // feedback reaction
                     } catch (e) {
                         await setReaction(chatId, message.message_id, REACTIONS.crash, env); // feedback reaction
 
@@ -183,20 +194,14 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                                 `${e.message}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`
                             :   `${SYSTEM_DIALOGS.crashErr} <code>${escapeTgHtml(e.message)}</code>\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
-                        const payload = {
-                            chat_id: chatId,
-                            text: `${errorMsg}`,
-                            parse_mode: "HTML",
-                            reply_parameters: { message_id: message.message_id },
-                        };
-                        if (threadId) payload.message_thread_id = threadId;
-
-                        let tgResponse = await callTelegramApi("sendMessage", payload, env);
-                        if (tgResponse && typeof tgResponse.json === "function") tgResponse = await tgResponse.json();
-                        if (tgResponse && tgResponse.ok) {
-                            ctx.waitUntil(autoDeleteMessage(chatId, tgResponse.result.message_id, env, 10000));
-                            ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-                        }
+                        await sendTempError({
+                            chatId,
+                            threadId,
+                            messageId: message.message_id,
+                            text: errorMsg,
+                            env,
+                            ctx,
+                        });
                     }
                 })(),
             );
@@ -209,27 +214,20 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
         (async () => {
             await setReaction(chatId, message.message_id, REACTIONS.error, env); // feedback reaction
 
-            const syntaxMsg = 
+            const syntaxMsg =
                 `⚠️ <b>Không tìm thấy link Facebook hợp lệ!</b>\n\n` +
                 `${SYSTEM_DIALOGS.syntaxErrNotice}\n` +
                 `- ${COMMAND_SPECIFICS.fbfix.usage1}\n\n` +
                 `${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
-            const payload = {
-                chat_id: chatId,
+            await sendTempError({
+                chatId,
+                threadId,
+                messageId: message.message_id,
                 text: syntaxMsg,
-                parse_mode: "HTML",
-                reply_parameters: { message_id: message.message_id },
-            };
-            if (threadId) payload.message_thread_id = threadId;
-
-            let tgResponse = await callTelegramApi("sendMessage", payload, env);
-            if (tgResponse && typeof tgResponse.json === "function") tgResponse = await tgResponse.json();
-
-            if (tgResponse && tgResponse.ok) {
-                ctx.waitUntil(autoDeleteMessage(chatId, tgResponse.result.message_id, env, 10000));
-                ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-            }
+                env,
+                ctx,
+            });
         })(),
     );
     return new Response("OK", { status: 200 });

@@ -1,4 +1,5 @@
 import { escapeTgHtml } from "./telegram.js";
+import { getKV, setKV } from "./kv.js";
 
 // helper: decode HTML entities and JSON unicode escapes
 export const decodeFbEntities = (str) => {
@@ -36,6 +37,7 @@ export const getVisibleLength = (htmlStr) => {
 
 export const GET_VIDEO_APIS = [
     {
+        // https://rapidapi.com/uzapishop/api/instagram-scraper-api-stories-reels-va-post
         name: "ig-scraper-api", // 10 reqs/month
         buildRequest: (videoUrl, env) => {
             const url = new URL("https://instagram-scraper-api-stories-reels-va-post.p.rapidapi.com/");
@@ -54,6 +56,7 @@ export const GET_VIDEO_APIS = [
         },
     },
     {
+        // https://rapidapi.com/safesite15/api/instagram-downloader-download-instagram-stories-videos4
         name: "ig-downloader", // 50 reqs/month
         buildRequest: (videoUrl, env) => {
             const url = new URL("https://instagram-downloader-download-instagram-videos-stories1.p.rapidapi.com/get-info-rapidapi");
@@ -72,6 +75,7 @@ export const GET_VIDEO_APIS = [
         },
     },
     {
+        // https://rapidapi.com/nguyenmanhict-MuTUtGWD7K/api/facebook-media-api
         name: "fb-media-api", // 100 reqs/month
         buildRequest: (videoUrl, env) => {
             return {
@@ -89,6 +93,7 @@ export const GET_VIDEO_APIS = [
         },
     },
     {
+        // https://rapidapi.com/coder2077/api/instagram-downloader-download-instagram-videos-stories1
         name: "snap-video3", // 100 reqs/month
         buildRequest: (videoUrl, env) => {
             return {
@@ -105,38 +110,34 @@ export const GET_VIDEO_APIS = [
             };
         },
     },
-    {
-        name: "fastsaver", // => ~500 reqs/month (1000 credits/month, fb cost 2)
-        buildRequest: (videoUrl, env) => {
-            const url = new URL("https://api.fastsaver.io/v1/fetch");
-            url.searchParams.append("url", videoUrl);
-            return {
-                url: url.toString(),
-                options: {
-                    method: "GET",
-                    headers: {
-                        "X-Api-Key": env.FASTSAVER_API_KEY,
-                    },
-                },
-            };
-        },
-    },
 ];
 
 // helper: fetch video from api
 export const fetchVideoWithFallback = async (videoUrl, env) => {
     let errorLogs = [];
     const totalApis = GET_VIDEO_APIS.length;
+    // NEW: KV namespace reference for quota tracking
+    const kv = env.telegram_bot_lucia_kv;
 
     for (let i = 0; i < totalApis; i++) {
         const api = GET_VIDEO_APIS[i];
         const attemptNum = i + 1;
+        // NEW: skip API immediately if KV marks it as quota-exhausted
+        const quotaKey = `quota_out:${api.name}`;
+        if (kv) {
+            const isExhausted = await getKV(kv, quotaKey, "text");
+            if (isExhausted) {
+                errorLogs.push(`Skipped Quota Exceeded (${api.name})`);
+                continue;
+            }
+        }
 
         try {
             const requestData = api.buildRequest(videoUrl, env);
             const fetchOptions = {
                 ...requestData.options,
-                signal: AbortSignal.timeout(4500),
+                // CHANGE: lower per-API timeout from 4500ms to 3500ms to stay safely within Workers waitUntil budget
+                signal: AbortSignal.timeout(3500),
             };
             const response = await fetch(requestData.url, fetchOptions);
 
@@ -151,7 +152,9 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
                 attempt: attemptNum,
                 total: totalApis,
             };
-            if (quotaInfo.remaining !== "N/A" && quotaInfo.remaining <= 0) {
+            if ((quotaInfo.remaining !== "N/A" && quotaInfo.remaining <= 0) || response.status === 429) {
+                // NEW: cache exhausted status in KV for 24 hours to avoid wasted latency on subsequent requests
+                if (kv) await setKV(kv, quotaKey, "1", 86400);
                 errorLogs.push(`Quota Exceeded (${api.name})`);
                 continue;
             }
@@ -350,11 +353,13 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
         }
 
         // ===== fetch media =====
+        const headMatch = html ? html.match(/<head[\s\S]*?<\/head>/i) : null;
+        const headHtml = headMatch ? headMatch[0] : html.slice(0, 30000);
         const mediaUrls = [];
         let ogImage = null;
         if (html) {
             // take og:image as fallback image
-            const ogImageMatch = html.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i);
+            const ogImageMatch = headHtml.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i);
             if (ogImageMatch && ogImageMatch[1]) {
                 ogImage = decodeFbEntities(ogImageMatch[1]);
             }
@@ -388,7 +393,8 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
                 }
             }
 
-            if (validIds.length === 0) {
+            const isVideoRoute = finalUrl.includes("/reel/") || finalUrl.includes("/watch/") || finalUrl.includes("/videos/");
+            if (validIds.length === 0 && !isVideoRoute) {
                 const idMatchInUrl = finalUrl.match(/\/(\d{14,18})(?:\/|\?|$)/);
                 if (idMatchInUrl && idMatchInUrl[1]) {
                     validIds.push(idMatchInUrl[1]);
@@ -451,7 +457,7 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
 
             // get author: looking for title
             if (author === "Không rõ") {
-                const titleMatch = html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i);
+                const titleMatch = headHtml.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i);
                 if (titleMatch) {
                     const fullTitle = decodeFbEntities(titleMatch[1]);
                     const parts = fullTitle.split(/[-|]/).map((p) => p.trim());
@@ -492,8 +498,8 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
 
             // get caption: choosing the longest one
             let captionCandidates = [];
-            const ogDescMatch = html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i);
-            const metaDescMatch = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
+            const ogDescMatch = headHtml.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i);
+            const metaDescMatch = headHtml.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
             let baseCaption = "";
             if (ogDescMatch && ogDescMatch[1]) {
                 baseCaption = decodeFbEntities(ogDescMatch[1]).trim();
@@ -509,7 +515,7 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
                 .trim();
 
             // get caption: looking for title tag
-            const titleTagMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
+            const titleTagMatch = headHtml.match(/<title>([\s\S]*?)<\/title>/i);
             if (titleTagMatch) {
                 let titleText = decodeFbEntities(titleTagMatch[1]).trim();
                 const lastPipeIndex = titleText.lastIndexOf(" | ");
