@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { callTelegramApi, setReaction, autoDeleteMessage, escapeTgHtml } from "../utils/telegram.js";
+import { callTelegramApi, setReaction, sendTempError, escapeTgHtml } from "../utils/telegram.js";
 import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 
 export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
@@ -7,8 +7,6 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
         // ===== handle qr generation =====
         ctx.waitUntil(
             (async () => {
-                await setReaction(chatId, message.message_id, REACTIONS.success, env);
-
                 try {
                     if (args.length > 1000) throw new Error(`❌ <b>Nội dung quá dài!</b>\n\nVui lòng nhập dưới 1000 ký tự.`);
 
@@ -16,6 +14,7 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                     let imgWidth = 0;
                     let imgHeight = 0;
                     let base64Data = null;
+                    let imageMimeType = "image/jpeg";
 
                     // choose appropriate image size
                     if (message.photo && message.photo.length > 0) {
@@ -58,6 +57,12 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                         const fileUrl = `https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${filePath}`;
 
                         const imageFetch = await fetch(fileUrl, { signal: AbortSignal.timeout(6000) });
+                        const fetchedMime = imageFetch.headers.get("content-type");
+                        if (fetchedMime && fetchedMime.startsWith("image/")) {
+                            imageMimeType = fetchedMime.split(";")[0].trim();
+                        } else if (message.document?.mime_type?.startsWith("image/")) {
+                            imageMimeType = message.document.mime_type;
+                        }
                         const imageBuffer = await imageFetch.arrayBuffer();
 
                         base64Data = Buffer.from(imageBuffer).toString("base64");
@@ -73,7 +78,7 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                     };
 
                     if (base64Data) {
-                        qcPayload.centerImageUrl = `data:image/jpeg;base64,${base64Data}`;
+                        qcPayload.centerImageUrl = `data:${imageMimeType};base64,${base64Data}`;
                         qcPayload.centerImageSizeRatio = 0.3; // maximum ratio size of logo
                     }
 
@@ -100,6 +105,8 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                     const jsonResponse = await tgResponse.json();
 
                     if (!jsonResponse.ok) throw new Error(`Lỗi gửi ảnh Telegram: ${jsonResponse.description}`);
+
+                    await setReaction(chatId, message.message_id, REACTIONS.success, env);
                 } catch (e) {
                     await setReaction(chatId, message.message_id, REACTIONS.crash, env);
 
@@ -108,20 +115,14 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                             `${e.message}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`
                         :   `${SYSTEM_DIALOGS.sysErr} <code>${escapeTgHtml(e.message)}</code>\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
-                    const payload = {
-                        chat_id: chatId,
+                    await sendTempError({
+                        chatId,
+                        threadId,
+                        messageId: message.message_id,
                         text: errorMsg,
-                        parse_mode: "HTML",
-                        reply_parameters: { message_id: message.message_id },
-                    };
-                    if (threadId) payload.message_thread_id = threadId;
-
-                    let tgResponse = await callTelegramApi("sendMessage", payload, env);
-                    let tgJson = typeof tgResponse.json === "function" ? await tgResponse.json() : tgResponse;
-                    if (tgJson && tgJson.ok) {
-                        ctx.waitUntil(autoDeleteMessage(chatId, tgJson.result.message_id, env, 10000));
-                        ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-                    }
+                        env,
+                        ctx,
+                    });
                 }
             })(),
         );
@@ -142,21 +143,14 @@ export async function handleQr({ env, ctx, chatId, threadId, message, args }) {
                 `${SYSTEM_DIALOGS.tips} ${COMMAND_SPECIFICS.qr.tips1}\n\n` +
                 `${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
-            const payload = {
-                chat_id: chatId,
+            await sendTempError({
+                chatId,
+                threadId,
+                messageId: message.message_id,
                 text: syntaxMsg,
-                parse_mode: "HTML",
-                reply_parameters: { message_id: message.message_id },
-            };
-            if (threadId) payload.message_thread_id = threadId;
-
-            let tgResponse = await callTelegramApi("sendMessage", payload, env);
-            let tgJson = typeof tgResponse.json === "function" ? await tgResponse.json() : tgResponse;
-
-            if (tgJson && tgJson.ok) {
-                ctx.waitUntil(autoDeleteMessage(chatId, tgJson.result.message_id, env, 10000));
-                ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-            }
+                env,
+                ctx,
+            });
         })(),
     );
     return new Response("OK", { status: 200 });

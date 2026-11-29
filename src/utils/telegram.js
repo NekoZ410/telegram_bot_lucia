@@ -53,3 +53,34 @@ export const escapeTgHtml = (text) => {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
 };
+
+// helper: send HTML message with optional threadId, reply_parameters, and extra fields
+export const sendHtmlMessage = async ({ chatId, threadId, replyToMessageId, text, extra = {}, env }) => {
+    const payload = {
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        ...extra,
+    };
+    if (threadId) payload.message_thread_id = threadId;
+    if (replyToMessageId) payload.reply_parameters = { message_id: replyToMessageId };
+
+    const res = await callTelegramApi("sendMessage", payload, env);
+    return res.json();
+};
+
+// helper: send temporary error message and auto-delete both bot and user messages
+export const sendTempError = async ({ chatId, threadId, messageId, text, delayMs = 10000, env, ctx }) => {
+    const tgJson = await sendHtmlMessage({
+        chatId,
+        threadId,
+        replyToMessageId: messageId,
+        text,
+        env,
+    });
+    if (tgJson?.ok) {
+        ctx.waitUntil(autoDeleteMessage(chatId, tgJson.result.message_id, env, delayMs));
+        if (messageId) ctx.waitUntil(autoDeleteMessage(chatId, messageId, env, delayMs));
+    }
+    return tgJson;
+};

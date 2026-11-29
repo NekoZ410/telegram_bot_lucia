@@ -1,4 +1,4 @@
-import { callTelegramApi, setReaction, autoDeleteMessage, escapeTgHtml } from "../utils/telegram.js";
+import { callTelegramApi, setReaction, sendTempError, escapeTgHtml } from "../utils/telegram.js";
 import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 
 export async function handleMsgdel({ env, ctx, chatId, threadId, message, args }) {
@@ -8,20 +8,15 @@ export async function handleMsgdel({ env, ctx, chatId, threadId, message, args }
         ctx.waitUntil(
             (async () => {
                 await setReaction(chatId, message.message_id, REACTIONS.error, env); // feedback reaction
-                
-                const payload = {
-                    chat_id: chatId,
-                    text: `${SYSTEM_DIALOGS.replyRequired}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`,
-                    parse_mode: "HTML",
-                    reply_parameters: { message_id: message.message_id },
-                };
-                if (threadId) payload.message_thread_id = threadId;
 
-                const tgRes = await callTelegramApi("sendMessage", payload, env).then((res) => res.json());
-                if (tgRes.ok) {
-                    ctx.waitUntil(autoDeleteMessage(chatId, tgRes.result.message_id, env, 10000));
-                    ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-                }
+                await sendTempError({
+                    chatId,
+                    threadId,
+                    messageId: message.message_id,
+                    text: `${SYSTEM_DIALOGS.replyRequired}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`,
+                    env,
+                    ctx,
+                });
             })(),
         );
         return new Response("OK", { status: 200 });
@@ -48,19 +43,14 @@ export async function handleMsgdel({ env, ctx, chatId, threadId, message, args }
                         `- ${COMMAND_SPECIFICS.msgdel.usage2} : ${COMMAND_SPECIFICS.msgdel.desc2}\n\n` +
                         `${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
-                    const payload = {
-                        chat_id: chatId,
+                    await sendTempError({
+                        chatId,
+                        threadId,
+                        messageId: message.message_id,
                         text: syntaxErrorMsg,
-                        parse_mode: "HTML",
-                        reply_parameters: { message_id: message.message_id },
-                    };
-                    if (threadId) payload.message_thread_id = threadId;
-
-                    const tgRes = await callTelegramApi("sendMessage", payload, env).then((res) => res.json());
-                    if (tgRes.ok) {
-                        ctx.waitUntil(autoDeleteMessage(chatId, tgRes.result.message_id, env, 10000));
-                        ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-                    }
+                        env,
+                        ctx,
+                    });
                 })(),
             );
             return new Response("OK", { status: 200 });
@@ -93,26 +83,19 @@ export async function handleMsgdel({ env, ctx, chatId, threadId, message, args }
                 const delRes = await callTelegramApi("deleteMessages", delPayload, env).then((res) => res.json());
 
                 if (!delRes.ok) throw new Error(delRes.description);
-
-                await setReaction(chatId, message.message_id, REACTIONS.success, env); // feedback reaction
             } catch (error) {
                 await setReaction(chatId, message.message_id, REACTIONS.crash, env); // feedback reaction
 
                 const errorMsg = `❌ <b>Không thể xoá tin nhắn!</b>\nLý do: <code>${escapeTgHtml(error.message)}</code>\n<i>(Bot cần có quyền Admin "Xoá tin nhắn" nếu đây là tin của người khác).</i>\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
-                const payload = {
-                    chat_id: chatId,
+                await sendTempError({
+                    chatId,
+                    threadId,
+                    messageId: message.message_id,
                     text: errorMsg,
-                    parse_mode: "HTML",
-                    reply_parameters: { message_id: message.message_id },
-                };
-                if (threadId) payload.message_thread_id = threadId;
-
-                const tgRes = await callTelegramApi("sendMessage", payload, env).then((res) => res.json());
-                if (tgRes.ok) {
-                    ctx.waitUntil(autoDeleteMessage(chatId, tgRes.result.message_id, env, 10000));
-                    ctx.waitUntil(autoDeleteMessage(chatId, message.message_id, env, 10000));
-                }
+                    env,
+                    ctx,
+                });
             }
         })(),
     );
