@@ -11,8 +11,8 @@ export async function handleHelp({ env, ctx, chatId, threadId, message }) {
     helpText += `\n${SYSTEM_DIALOGS.tips}\n- ${COMMAND_SPECIFICS.help.tips1}`;
 
     // clean up messages button
-    const callbackDataPayload = `del_msg|${message.message_id}`;
-    const replyMarkup = createInlineKeyboard([[{ text: "Đã hiểu!", callback_data: callbackDataPayload }]]);
+    const callbackDataPayload = `del_msg|${message.message_id}|${message.from.id}`;
+    const replyMarkup = createInlineKeyboard([[{ text: SYSTEM_DIALOGS.btnUnderstood, callback_data: callbackDataPayload }]]);
 
     // ===== send help message =====
     ctx.waitUntil(
