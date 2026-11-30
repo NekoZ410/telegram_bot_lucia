@@ -116,13 +116,11 @@ export const GET_VIDEO_APIS = [
 export const fetchVideoWithFallback = async (videoUrl, env) => {
     let errorLogs = [];
     const totalApis = GET_VIDEO_APIS.length;
-    // NEW: KV namespace reference for quota tracking
     const kv = env.telegram_bot_lucia_kv;
 
     for (let i = 0; i < totalApis; i++) {
         const api = GET_VIDEO_APIS[i];
         const attemptNum = i + 1;
-        // NEW: skip API immediately if KV marks it as quota-exhausted
         const quotaKey = `quota_out:${api.name}`;
         if (kv) {
             const isExhausted = await getKV(kv, quotaKey, "text");
@@ -136,8 +134,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
             const requestData = api.buildRequest(videoUrl, env);
             const fetchOptions = {
                 ...requestData.options,
-                // CHANGE: lower per-API timeout from 4500ms to 3500ms to stay safely within Workers waitUntil budget
-                signal: AbortSignal.timeout(3500),
+                signal: AbortSignal.timeout(3500), // stay safely within Workers waitUntil budget
             };
             const response = await fetch(requestData.url, fetchOptions);
 
@@ -153,8 +150,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
                 total: totalApis,
             };
             if ((quotaInfo.remaining !== "N/A" && quotaInfo.remaining <= 0) || response.status === 429) {
-                // NEW: cache exhausted status in KV for 24 hours to avoid wasted latency on subsequent requests
-                if (kv) await setKV(kv, quotaKey, "1", 86400);
+                if (kv) await setKV(kv, quotaKey, "1", 86400); // KV lifetime
                 errorLogs.push(`Quota Exceeded (${api.name})`);
                 continue;
             }

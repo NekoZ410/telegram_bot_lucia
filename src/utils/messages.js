@@ -1,5 +1,3 @@
-// NEW: src/utils/messages.js
-
 export const SYSTEM_DIALOGS = {
     syntaxErr: "⚠️ <b>Sai cú pháp!</b>",
     syntaxErrNotice: "Vui lòng sử dụng đúng cú pháp:",
