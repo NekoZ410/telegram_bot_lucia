@@ -1,6 +1,188 @@
 import { escapeTgHtml } from "./telegram.js";
 import { getKV, setKV } from "./kv.js";
 
+export const GET_VIDEO_APIS = [
+    {
+        // https://rapidapi.com/mahmudulhasan62894/api/facebook-video-downloader9
+        name: "fb-video-downloader9", // 50 reqs/month
+        method: "GET",
+        endpoint: "https://facebook-video-downloader9.p.rapidapi.com/api/v1/videos/download",
+        parseResponse: (data) => ({
+            url: data.data?.download?.hd?.url || data.data?.download?.sd?.url || null,
+            duration: data.data?.video?.duration_ms || 0,
+            bitrate: 0,
+        }),
+    },
+    {
+        // https://rapidapi.com/mahmudulhasan62894/api/fdown1
+        name: "fdown1", // 50 reqs/month
+        method: "POST",
+        endpoint: "https://fdown1.p.rapidapi.com/download",
+        parseResponse: (data) => ({
+            url: data.data?.download?.hd?.url || data.data?.download?.sd?.url || null,
+            duration: data.data?.video?.duration_ms || 0,
+            bitrate: 0,
+        }),
+    },
+    {
+        // https://rapidapi.com/nguyenmanhict-MuTUtGWD7K/api/facebook-media-api
+        name: "fb-media-api", // 100 reqs/month
+        method: "POST",
+        endpoint: "https://facebook-media-api.p.rapidapi.com/media/html",
+        extraBody: { cookie: "" },
+        parseResponse: (data) => {
+            if (!Array.isArray(data.medias) || data.medias.length === 0) return null;
+            const videos = data.medias.filter((m) => m.type !== "audio");
+            const targetList = videos.length > 0 ? videos : data.medias;
+            const selected = targetList.find((m) => m.quality?.toLowerCase().includes("hd")) || targetList[0];
+            return { url: selected?.url || null, duration: data.duration || 0, bitrate: selected?.bitrate || 0 };
+        },
+    },
+    {
+        // https://rapidapi.com/coder2077/api/instagram-downloader-download-instagram-videos-stories1
+        name: "coder2077-fetch", // 100 reqs/month
+        method: "GET",
+        endpoint: "https://instagram-downloader-download-instagram-videos-stories1.p.rapidapi.com/fetch",
+        parseResponse: (data) => ({
+            url: data.download_url || null,
+            duration: data.duration || 0,
+            bitrate: 0,
+        }),
+    },
+    {
+        // https://rapidapi.com/krasnoludkolo/api/facebook-scraper3
+        name: "fb-scraper3", // 100 reqs/month
+        method: "GET",
+        endpoint: "https://facebook-scraper3.p.rapidapi.com/post",
+        urlParam: "post_url",
+        parseResponse: (data) => ({
+            url: data.results?.browser_video?.hd_url || data.results?.browser_video?.sd_url || null,
+            duration: data.results?.length_in_second || 0,
+            bitrate: 0,
+        }),
+    },
+    {
+        // https://rapidapi.com/huuhuybn/api/facebook-video-reel-downloader
+        name: "fb-video-reel-dl", // 100 reqs/month
+        method: "POST",
+        endpoint: "https://facebook-video-reel-downloader.p.rapidapi.com/api/v1/rapid/facebook",
+        parseResponse: (data) => {
+            // prefer muxed H.264 progressive streams with audio
+            let url = data.links?.hd || data.links?.sd || null;
+
+            // fallback to non-muted video entries in medias[], sorted by highest resolution
+            if (!url && Array.isArray(data.medias)) {
+                const muxedVideos = data.medias
+                    .filter((m) => m.type === "video" && !m.mute && m.url)
+                    .sort((a, b) => (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0));
+                url = muxedVideos[0]?.url || null;
+            }
+
+            // convert duration string to seconds
+            let duration = 0;
+            if (typeof data.duration === "string" && data.duration.includes(":")) {
+                const parts = data.duration.split(":").map((n) => parseInt(n, 10));
+                if (parts.every((n) => !Number.isNaN(n))) {
+                    duration = parts.reduce((acc, val) => acc * 60 + val, 0);
+                }
+            } else if (typeof data.duration === "number") {
+                duration = data.duration;
+            }
+
+            // extract bitrate from query string to compute sizeBytes
+            let bitrate = 0;
+            if (url) {
+                try {
+                    const br = new URL(url).searchParams.get("bitrate");
+                    if (br && !Number.isNaN(Number(br))) bitrate = Number(br);
+                } catch (e) {}
+            }
+
+            return { url, duration, bitrate };
+        },
+    },
+    {
+        // https://rapidapi.com/scrapier-scrapier-default/api/facebook-videos-scraper-api
+        name: "fb-videos-scraper", // 300 reqs/month
+        method: "GET",
+        endpoint: "https://facebook-videos-scraper-api.p.rapidapi.com/v2/facebook-videos/",
+        urlParam: "urls",
+        timeoutMs: 8000,
+        parseResponse: (data) => {
+            const video = data.data?.video;
+            const formats = Array.isArray(video?.formats) ? video.formats : [];
+
+            // prefer muxed H.264 progressive streams with audio, sorted by highest resolution
+            const selected =
+                formats.find((f) => f.format_id === "hd" && f.url) ||
+                formats.find((f) => f.format_id === "sd" && f.url) ||
+                formats.find((f) => f.url && f.ext === "mp4" && f.vcodec !== "none" && f.acodec !== "none" && !f.container?.includes("dash")) ||
+                null;
+
+            const url = selected?.url || null;
+            const duration = typeof video?.duration === "number" ? video.duration : 0;
+
+            // extract bitrate from query string or fallback to bps to compute sizeBytes
+            let bitrate = 0;
+            if (url) {
+                try {
+                    const br = new URL(url).searchParams.get("bitrate");
+                    if (br && !Number.isNaN(Number(br))) bitrate = Number(br);
+                } catch (e) {}
+            }
+            if (!bitrate && typeof selected?.tbr === "number") {
+                bitrate = Math.round(selected.tbr * 1000);
+            }
+
+            return { url, duration, bitrate };
+        },
+    },
+    {
+        // https://rapidapi.com/vikas5914/api/facebook-reel-and-video-downloader
+        name: "fb-reel-downloader", // 500 reqs/month
+        method: "GET",
+        endpoint: "https://facebook-reel-and-video-downloader.p.rapidapi.com/app/main.php",
+        timeoutMs: 8000,
+        parseResponse: (data) => {
+            const videoItem = Array.isArray(data.media) ? data.media.find((m) => m.hd_url || m.sd_url) || data.media[0] : null;
+            const url =
+                videoItem?.hd_url ||
+                videoItem?.sd_url ||
+                videoItem?.url ||
+                (data.links && typeof data.links === "object" ?
+                    data.links["Download High Quality"] || data.links["Download Low Quality"] || Object.values(data.links)[0]
+                :   null);
+            return { url: url || null, duration: 0, bitrate: 0 };
+        },
+    },
+    {
+        // https://rapidapi.com/joshimuddin8212/api/free-facebook-downloader
+        name: "free-fb-downloader", // 1000 reqs/month
+        method: "POST",
+        endpoint: "https://free-facebook-downloader.p.rapidapi.com/external-api/facebook-video-downloader",
+        urlInQuery: true,
+        parseResponse: (data) => ({
+            url:
+                data.links && typeof data.links === "object" ?
+                    data.links["Download High Quality"] || data.links["Download Low Quality"] || Object.values(data.links)[0] || null
+                :   null,
+            duration: 0,
+            bitrate: 0,
+        }),
+    },
+    {
+        // https://rapidapi.com/coder2077/api/all-in-one-downloader-api
+        name: "aio-downloader", // 10000 reqs/month
+        method: "GET",
+        endpoint: "https://all-in-one-downloader-api.p.rapidapi.com/fetch",
+        parseResponse: (data) => ({
+            url: data.download_url || null,
+            duration: data.duration || 0,
+            bitrate: 0,
+        }),
+    },
+];
+
 // helper: decode HTML entities and JSON unicode escapes
 export const decodeFbEntities = (str) => {
     if (!str) return "";
@@ -35,92 +217,127 @@ export const getVisibleLength = (htmlStr) => {
         .replace(/&apos;/g, "'").length;
 };
 
-export const GET_VIDEO_APIS = [
-    {
-        // https://rapidapi.com/uzapishop/api/instagram-scraper-api-stories-reels-va-post
-        name: "ig-scraper-api", // 10 reqs/month
-        buildRequest: (videoUrl, env) => {
-            const url = new URL("https://instagram-scraper-api-stories-reels-va-post.p.rapidapi.com/");
-            url.searchParams.append("url", videoUrl);
-            return {
-                url: url.toString(),
-                options: {
-                    method: "GET",
-                    headers: {
-                        "x-rapidapi-key": env.RAPIDAPI_KEY,
-                        "x-rapidapi-host": "instagram-scraper-api-stories-reels-va-post.p.rapidapi.com",
-                        "Content-Type": "application/json",
-                    },
-                },
-            };
-        },
-    },
-    {
-        // https://rapidapi.com/safesite15/api/instagram-downloader-download-instagram-stories-videos4
-        name: "ig-downloader", // 50 reqs/month
-        buildRequest: (videoUrl, env) => {
-            const url = new URL("https://instagram-downloader-download-instagram-videos-stories1.p.rapidapi.com/get-info-rapidapi");
-            url.searchParams.append("url", videoUrl);
-            return {
-                url: url.toString(),
-                options: {
-                    method: "GET",
-                    headers: {
-                        "x-rapidapi-key": env.RAPIDAPI_KEY,
-                        "x-rapidapi-host": "instagram-downloader-download-instagram-videos-stories1.p.rapidapi.com",
-                        "Content-Type": "application/json",
-                    },
-                },
-            };
-        },
-    },
-    {
-        // https://rapidapi.com/nguyenmanhict-MuTUtGWD7K/api/facebook-media-api
-        name: "fb-media-api", // 100 reqs/month
-        buildRequest: (videoUrl, env) => {
-            return {
-                url: "https://facebook-media-api.p.rapidapi.com/media/html",
-                options: {
-                    method: "POST",
-                    headers: {
-                        "x-rapidapi-key": env.RAPIDAPI_KEY,
-                        "x-rapidapi-host": "facebook-media-api.p.rapidapi.com",
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({ url: videoUrl, cookie: "" }),
-                },
-            };
-        },
-    },
-    {
-        // https://rapidapi.com/coder2077/api/instagram-downloader-download-instagram-videos-stories1
-        name: "snap-video3", // 100 reqs/month
-        buildRequest: (videoUrl, env) => {
-            return {
-                url: "https://snap-video3.p.rapidapi.com/download",
-                options: {
-                    method: "POST",
-                    headers: {
-                        "x-rapidapi-key": env.RAPIDAPI_KEY,
-                        "x-rapidapi-host": "snap-video3.p.rapidapi.com",
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({ url: videoUrl, "shortcuts-json-format": false }),
-                },
-            };
-        },
-    },
-];
+// helper: safe parse UTF-16 surrogate pairs
+const toSafeUtf16 = (str) => {
+    if (typeof str.toWellFormed === "function") return str.toWellFormed();
+    return str.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, "").replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1");
+};
+
+// helper: smart split caption into orderd chunks
+export const smartSplitCaption = (text, firstLimit, nextLimit = 4000, maxChunks = 10) => {
+    if (!text) return { chunks: [], isTruncated: false };
+
+    const chunks = [];
+    let remaining = text.trim();
+    let isTruncated = false;
+
+    const findBestCutIndex = (str, limit) => {
+        if (str.length <= limit) return str.length;
+        const minCut = Math.floor(limit * 0.55);
+        const slice = str.slice(0, limit + 1);
+
+        // 1st: check spaced newline
+        const paraIdx = slice.lastIndexOf("\n\n");
+        if (paraIdx >= minCut) return paraIdx;
+
+        // 2nd: check single newline
+        const lineIdx = slice.lastIndexOf("\n");
+        if (lineIdx >= minCut) return lineIdx;
+
+        // 3rd: check sentence ending punctuations followed by space
+        for (let i = limit; i >= minCut; i--) {
+            if (/[.!?…]/.test(str[i - 1]) && /[ \t\n]/.test(str[i])) {
+                return i;
+            }
+        }
+
+        // 4th: smart detecttion to avoid single chars obfuscation
+        for (let i = limit; i >= minCut; i--) {
+            if (str[i] === " " || str[i] === "\t") {
+                const leftToken = str.slice(0, i).split(/\s+/).pop() || "";
+                const rightToken = (str.slice(i + 1).match(/^\S+/) || [""])[0];
+                const leftClean = leftToken.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
+                const rightClean = rightToken.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
+
+                if (leftClean.length === 1 && rightClean.length === 1) continue;
+                return i;
+            }
+        }
+
+        // 5th: hard split with surrogate pairs protection
+        let cutPos = limit;
+        if (str.charCodeAt(cutPos - 1) >= 0xd800 && str.charCodeAt(cutPos - 1) <= 0xdbff) cutPos--;
+        return Math.max(1, cutPos);
+    };
+
+    while (remaining.length > 0) {
+        const isFirst = chunks.length === 0;
+        const currentLimit = isFirst ? firstLimit : nextLimit;
+
+        if (chunks.length === maxChunks - 1 && remaining.length > currentLimit) {
+            const cutPos = findBestCutIndex(remaining, Math.max(1, currentLimit - 3));
+            chunks.push(toSafeUtf16(remaining.slice(0, cutPos).trimEnd()) + "...");
+            isTruncated = true;
+            break;
+        }
+
+        const cutPos = findBestCutIndex(remaining, currentLimit);
+        chunks.push(toSafeUtf16(remaining.slice(0, cutPos).trimEnd()));
+        remaining = remaining.slice(cutPos).trimStart();
+    }
+
+    return { chunks, isTruncated };
+};
+
+// helper: unified api request builder
+const buildApiRequest = (api, videoUrl, env) => {
+    const method = (api.method || "GET").toUpperCase();
+    const urlObj = new URL(api.endpoint);
+
+    const headers = {
+        "x-rapidapi-key": env.RAPIDAPI_KEY,
+        "x-rapidapi-host": urlObj.host,
+        Accept: "application/json",
+    };
+
+    const options = { method, headers };
+
+    if (method === "GET" || api.urlInQuery) {
+        urlObj.searchParams.set(api.urlParam || "url", videoUrl);
+    }
+
+    if (method !== "GET") {
+        headers["Content-Type"] = "application/json";
+        const bodyPayload = api.urlInQuery ? { ...(api.extraBody || {}) } : { [api.urlParam || "url"]: videoUrl, ...(api.extraBody || {}) };
+        options.body = JSON.stringify(bodyPayload);
+    }
+
+    return {
+        url: urlObj.toString(),
+        options,
+    };
+};
 
 // helper: fetch video from api
 export const fetchVideoWithFallback = async (videoUrl, env) => {
     let errorLogs = [];
     const totalApis = GET_VIDEO_APIS.length;
     const kv = env.telegram_bot_lucia_kv;
+    const TOTAL_BUDGET_MS = 25000;
+    const DEFAULT_API_TIMEOUT_MS = 5000;
+    const startTime = Date.now();
 
     for (let i = 0; i < totalApis; i++) {
         const api = GET_VIDEO_APIS[i];
         const attemptNum = i + 1;
+
+        // abort new attempts if time budget nearly exhausted
+        const remainingMs = TOTAL_BUDGET_MS - (Date.now() - startTime);
+        if (remainingMs < 1500) {
+            errorLogs.push(`Budget Exceeded before ${api.name}`);
+            break;
+        }
+
         const quotaKey = `quota_out:${api.name}`;
         if (kv) {
             const isExhausted = await getKV(kv, quotaKey, "text");
@@ -131,10 +348,11 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
         }
 
         try {
-            const requestData = api.buildRequest(videoUrl, env);
+            const requestData = buildApiRequest(api, videoUrl, env);
+            const effectiveTimeout = Math.min(api.timeoutMs || DEFAULT_API_TIMEOUT_MS, remainingMs);
             const fetchOptions = {
                 ...requestData.options,
-                signal: AbortSignal.timeout(3500), // stay safely within Workers waitUntil budget
+                signal: AbortSignal.timeout(effectiveTimeout),
             };
             const response = await fetch(requestData.url, fetchOptions);
 
@@ -165,40 +383,47 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
 
             // JSON decoder
             const data = await response.json();
-            let foundUrl = null;
-            let selectedMedia = null;
-            // prioritize "medias" array
-            if (data.medias && Array.isArray(data.medias) && data.medias.length > 0) {
-                const videos = data.medias.filter((m) => m.type !== "audio");
-                const targetList = videos.length > 0 ? videos : data.medias;
-                const hdVideo = targetList.find((m) => m.quality && m.quality.toLowerCase().includes("hd"));
-                selectedMedia = hdVideo ? hdVideo : targetList[0];
-                foundUrl = selectedMedia.url;
+            if (data.success === false || data.ok === false || data.error === true || data.status === "error" || data.status === "fail") {
+                errorLogs.push(`API Returned Error Flag (${api.name})`);
+                continue;
             }
-            // use specific fields
-            else if (data.download_url) foundUrl = data.download_url;
-            else if (data.video_url) foundUrl = data.video_url;
-            else if (data.data && data.data.hd) foundUrl = data.data.hd;
-            else if (data.data && data.data.video) foundUrl = data.data.video;
-            else if (data.data && data.data.url) foundUrl = data.data.url;
-            else if (data.links && Array.isArray(data.links) && data.links.length > 0) foundUrl = data.links[0].url || data.links[0].link;
-            // use common fields
-            else if (data.url && typeof data.url === "string" && data.url !== videoUrl) foundUrl = data.url;
+
+            const parsed = api.parseResponse(data);
+            let foundUrl = parsed?.url || null;
+
+            // remove download indicator to avoid failing preview fetch
+            let rawFoundUrl = foundUrl;
+            if (foundUrl) {
+                try {
+                    const parsedMediaUrl = new URL(foundUrl);
+                    if (parsedMediaUrl.searchParams.has("dl")) {
+                        parsedMediaUrl.searchParams.delete("dl");
+                        foundUrl = parsedMediaUrl.toString();
+                    }
+                } catch (e) {}
+            }
 
             // determine video size
             let sizeBytes = 0;
             // approximate by duration and bitrate from response first
-            let duration = data.duration || (data.data && data.data.duration) || 0;
-            if (duration > 1000) duration = duration / 1000; // Đổi ms sang giây nếu cần
-            let bitrate = selectedMedia ? selectedMedia.bitrate || 0 : 0;
+            let duration = parsed?.duration || 0;
+            if (duration > 1000) duration = duration / 1000;
+            let bitrate = parsed?.bitrate || 0;
             if (duration > 0 && bitrate > 0) sizeBytes = (duration * bitrate) / 8;
 
             // fallback to content length
-            if (sizeBytes === 0 && foundUrl) {
+            if (foundUrl && (sizeBytes === 0 || foundUrl !== rawFoundUrl)) {
                 try {
                     const headRes = await fetch(foundUrl, { method: "HEAD", signal: AbortSignal.timeout(3000) });
-                    const contentLength = headRes.headers.get("content-length");
-                    if (contentLength) sizeBytes = parseInt(contentLength, 10);
+                    if (headRes.ok) {
+                        const contentLength = headRes.headers.get("content-length");
+                        if (sizeBytes === 0 && contentLength) sizeBytes = parseInt(contentLength, 10);
+                    } else if (foundUrl !== rawFoundUrl) {
+                        foundUrl = rawFoundUrl;
+                        const fallbackHead = await fetch(foundUrl, { method: "HEAD", signal: AbortSignal.timeout(3000) });
+                        const contentLength = fallbackHead.headers.get("content-length");
+                        if (sizeBytes === 0 && contentLength) sizeBytes = parseInt(contentLength, 10);
+                    }
                 } catch (e) {}
             }
 
@@ -613,6 +838,7 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
         if (DEBUG_MEDIA && debugMediaText) debugTextTotal += debugMediaText;
 
         let resultText = `${authorText}${timestampText}${interactionsText}`;
+        const followUpTexts = [];
         if (caption) {
             // identify post type
             const isReel = finalUrl.includes("/reel/") || finalUrl.includes("/watch/") || finalUrl.includes("/videos/");
@@ -620,50 +846,50 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
 
             // calculate and determine available space
             const telegramMaxLimit = willSendAsMedia ? 1024 : 4096; // text = 4096, media = 1024
+            const FOLLOWUP_CHAR_LIMIT = 4000; // spare space for miscellaneous sections
+            const MAX_CHUNKS = 10; // telegram rate limit = 20 messages/minutes
             const reservedQuotaTextLength = isReel ? 50 : 0;
-            const reservedErrorTextLength = 250;
+            const reservedErrorTextLength = isReel ? 250 : 0;
 
             const visibleResultTextLength = getVisibleLength(resultText);
             const visibleDebugTextLength = getVisibleLength(debugTextTotal);
             const visibleCaptionTextLength = getVisibleLength(captionText);
             const visibleTruncationMsgLength = getVisibleLength(truncationMsg);
 
-            const otherTextLength =
-                visibleResultTextLength +
-                visibleDebugTextLength +
-                visibleCaptionTextLength +
-                visibleTruncationMsgLength +
-                15 +
-                reservedQuotaTextLength +
-                reservedErrorTextLength;
+            const otherTextLength = visibleResultTextLength + visibleDebugTextLength + visibleCaptionTextLength + 15 + reservedQuotaTextLength + reservedErrorTextLength;
             const availableSpace = telegramMaxLimit - otherTextLength;
-            const maxLength = Math.max(0, Math.floor(availableSpace / 25) * 25); // using nearest multiple of 25
+            const maxLength = Math.max(0, availableSpace);
 
-            let isTruncated = false;
-            let safeCaption = caption;
-
-            if (caption.length > maxLength) {
-                let cutPos = maxLength;
-                if (caption.charCodeAt(cutPos - 1) >= 0xd800 && caption.charCodeAt(cutPos - 1) <= 0xdbff) cutPos--; // safe truncate for surrogate pairs
-                safeCaption = caption.substring(0, cutPos) + "...";
-                isTruncated = true;
-            }
-
-            if (typeof safeCaption.toWellFormed === "function") {
-                safeCaption = safeCaption.toWellFormed();
+            if (maxLength < 100) {
+                const { chunks, isTruncated } = smartSplitCaption(caption, FOLLOWUP_CHAR_LIMIT, FOLLOWUP_CHAR_LIMIT, MAX_CHUNKS);
+                chunks.forEach((chunk, idx) => {
+                    const partLabel = chunks.length > 1 ? ` (${idx + 1}/${chunks.length})` : "";
+                    let msg = `📝 <b>Nội dung${partLabel}:</b>\n<i>${escapeTgHtml(chunk)}</i>`;
+                    if (isTruncated && idx === chunks.length - 1) msg += truncationMsg;
+                    followUpTexts.push(msg);
+                });
             } else {
-                safeCaption = safeCaption.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, "").replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1"); // safe truncate for surrogate pairs
+                const { chunks, isTruncated } = smartSplitCaption(caption, maxLength, FOLLOWUP_CHAR_LIMIT, MAX_CHUNKS);
+                const totalParts = chunks.length;
+
+                if (totalParts === 1) {
+                    resultText += `${captionText}\n<i>${escapeTgHtml(chunks[0])}</i>`;
+                    if (isTruncated) resultText += truncationMsg;
+                } else {
+                    resultText += `📝 <b>Nội dung (1/${totalParts}):</b>\n<i>${escapeTgHtml(chunks[0])}</i>`;
+                    for (let i = 1; i < totalParts; i++) {
+                        let partMsg = `📝 <b>Nội dung (${i + 1}/${totalParts}):</b>\n<i>${escapeTgHtml(chunks[i])}</i>`;
+                        if (isTruncated && i === totalParts - 1) partMsg += truncationMsg;
+                        followUpTexts.push(partMsg);
+                    }
+                }
             }
-
-            resultText += `${captionText}\n<i>${escapeTgHtml(safeCaption)}</i>`;
-
-            if (isTruncated) resultText += truncationMsg;
         }
 
         // add debug text
         resultText += debugTextTotal;
 
-        return { text: resultText, url: finalUrl, mediaUrls: mediaUrls, ogImage: ogImage };
+        return { text: resultText, followUpTexts, url: finalUrl, mediaUrls: mediaUrls, ogImage: ogImage };
     } catch (error) {
         return { text: `❌ Lỗi kết nối: ${error.message}`, url: null, mediaUrls: [] };
     }
