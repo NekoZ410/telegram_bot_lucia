@@ -1,5 +1,5 @@
 import { fetchFacebookOgUrl, fetchVideoWithFallback } from "../utils/facebook.js";
-import { callTelegramApi, setReaction, sendTempError, escapeTgHtml } from "../utils/telegram.js";
+import { callTelegramApi, setReaction, sendHtmlMessage, sendTempError, escapeTgHtml } from "../utils/telegram.js";
 import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 import { getKV, setKV } from "../utils/kv.js";
 
@@ -36,11 +36,12 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                         let result = kv && cacheKey ? await getKV(kv, cacheKey, "json") : null;
                         if (!result) {
                             result = await fetchFacebookOgUrl(matchUrl[0], userDisplay);
-                            if (result.text.includes("❌")) throw new Error(result.text); // if fetch fails, throw error
+                            if (!result.url) throw new Error(result.text); // if fetch fails, throw error
                             if (kv && cacheKey) ctx.waitUntil(setKV(kv, cacheKey, result, 3600));
                         }
 
                         let isMediaSentSuccess = false;
+                        let lastSentMsgId = null;
                         let tgErrorLog = "";
 
                         const isReel =
@@ -91,6 +92,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
 
                                     if (jsonResponse && jsonResponse.ok) {
                                         isMediaSentSuccess = true;
+                                        lastSentMsgId = jsonResponse.result.message_id;
                                     } else {
                                         tgErrorLog = `Telegram SendMedia Error: ${jsonResponse.description}`;
                                     }
@@ -125,6 +127,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
 
                                 if (jsonResponse && jsonResponse.ok) {
                                     isMediaSentSuccess = true;
+                                    lastSentMsgId = jsonResponse.result.message_id;
                                 } else if (jsonResponse && !jsonResponse.ok) {
                                     tgErrorLog += ` | Telegram sendPhoto Error: ${jsonResponse.description}`;
                                 }
@@ -150,7 +153,10 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
 
                             let tgResponse = await callTelegramApi("sendMediaGroup", payload, env);
                             let jsonResponse = typeof tgResponse.json === "function" ? await tgResponse.json() : tgResponse;
-                            if (jsonResponse && jsonResponse.ok) isMediaSentSuccess = true;
+                            if (jsonResponse && jsonResponse.ok) {
+                                isMediaSentSuccess = true;
+                                lastSentMsgId = jsonResponse.result?.[0]?.message_id || null;
+                            }
                         }
 
                         // if post have only 1 image, 0 image, or error => parsed url + metadata
@@ -183,6 +189,23 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                             let jsonResponse = typeof tgResponse.json === "function" ? await tgResponse.json() : tgResponse;
 
                             if (jsonResponse && !jsonResponse.ok) throw new Error(`Telegram Error: ${jsonResponse.description}`); // if fallback fails, throw error
+                            lastSentMsgId = jsonResponse?.result?.message_id || null;
+                        }
+
+                        // send remaining caption chunks in order
+                        const followUpTexts = result.followUpTexts || [];
+                        for (let i = 0; i < followUpTexts.length; i++) {
+                            if (i > 0) await new Promise((r) => setTimeout(r, 300)); // delay to respect telegram rate limit = 20 messages/minute
+                            const followUpRes = await sendHtmlMessage({
+                                chatId,
+                                threadId,
+                                replyToMessageId: lastSentMsgId || message.message_id,
+                                text: followUpTexts[i],
+                                extra: { link_preview_options: { is_disabled: true } },
+                                env,
+                            });
+
+                            if (followUpRes?.ok) lastSentMsgId = followUpRes.result.message_id;
                         }
 
                         await setReaction(chatId, message.message_id, tgErrorLog ? REACTIONS.error : REACTIONS.success, env); // feedback reaction
@@ -190,7 +213,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                         await setReaction(chatId, message.message_id, REACTIONS.crash, env); // feedback reaction
 
                         const errorMsg =
-                            e.message.includes("❌") ?
+                            e.message.startsWith("❌") ?
                                 `${e.message}\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`
                             :   `${SYSTEM_DIALOGS.crashErr} <code>${escapeTgHtml(e.message)}</code>\n\n${SYSTEM_DIALOGS.autoDelNotice(10)}`;
 
