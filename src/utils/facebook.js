@@ -205,6 +205,82 @@ export const decodeFbEntities = (str) => {
         .replace(/&amp;/g, "&");
 };
 
+// helper: normalize raw Facebook markdown before chunk splitting
+const normalizeFbMarkdown = (text) => {
+    if (!text) return "";
+
+    // protect `code spans`
+    const codeTokens = [];
+    let cleaned = text.replace(/`([^`\n]+)`/g, (match) => {
+        const idx = codeTokens.push(match) - 1;
+        return `\uE000CODE${idx}\uE001`;
+    });
+
+    // strip tracking #hashtag_links
+    cleaned = cleaned.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (match, label, url) => {
+        const trimmedLabel = label.trim();
+        const trimmedUrl = url.trim();
+        if (trimmedLabel.startsWith("#") || /^https?:\/\/(?:www\.|m\.)?facebook\.com\/hashtag\//i.test(trimmedUrl)) {
+            return trimmedLabel;
+        }
+        if (trimmedLabel === trimmedUrl) return trimmedUrl;
+        return match;
+    });
+
+    // handle truncated hashtag links in og:description
+    cleaned = cleaned.replace(/\[(#[^\]\s]+)\]\(https?:\/\/(?:www\.|m\.)?facebook\.com\/hashtag\/[^\s)]*$/gm, "$1");
+
+    // normalize > blockquotes and * bullet lists
+    cleaned = cleaned.replace(/^[ \t]*>[ \t]?/gm, "▎ ");
+    cleaned = cleaned.replace(/^([ \t]*)\*[ \t]+/gm, "$1- ");
+
+    // remove redundant * asterisk artifacts
+    cleaned = cleaned.replace(/\*{4,}/g, "");
+
+    // restore `code spans`
+    cleaned = cleaned.replace(/\uE000CODE(\d+)\uE001/g, (_, idx) => codeTokens[Number(idx)]);
+
+    return cleaned.trim();
+};
+
+// helper: convert normalized caption chunks to Telegram HTML
+const formatCaptionToTgHtml = (chunk) => {
+    if (!chunk) return "";
+
+    const tokens = [];
+    const stash = (html) => {
+        const idx = tokens.push(html) - 1;
+        return `\uE000TOK${idx}\uE001`;
+    };
+
+    // convert `code spans` into <code> monospace to protect
+    let html = chunk.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeTgHtml(code)}</code>`));
+
+    // convert [markdown](url) into <a> links to protect
+    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+        const safeLabel = escapeTgHtml(label.trim().replace(/(^|[\s([{"'])([@#\/])(?=\S)/g, "$1$2\u2060"));
+        return stash(`<a href="${escapeTgHtml(url.trim())}">${safeLabel}</a>`);
+    });
+
+    // escape @, #, / with \u2060 word joiner on plain text
+    html = html.replace(/(^|[\s([{"'*~])([@#\/])(?=\S)/g, "$1$2\u2060");
+
+    // escape raw HTML characters
+    html = escapeTgHtml(html);
+
+    // convert # headings and **bold** to <b> bold
+    html = html.replace(/^[ \t]*#{1,6}[ \t]+(.+)$/gm, (_, heading) => `<b>${heading.replace(/\*\*/g, "").trim()}</b>`);
+    html = html.replace(/\*\*(?!\s)(.+?)\*\*/g, (_, inner) => `<b>${inner.trim()}</b>`);
+
+    // convert ~~strikethrough~~ to <s> strikethrough
+    html = html.replace(/~~(?!\s)(.+?)~~/g, (_, inner) => `<s>${inner.trim()}</s>`);
+
+    // restore <code> monospace and <a> links
+    html = html.replace(/\uE000TOK(\d+)\uE001/g, (_, idx) => tokens[Number(idx)]);
+
+    return html;
+};
+
 // helper: get visible length of a string
 export const getVisibleLength = (htmlStr) => {
     if (!htmlStr) return 0;
@@ -256,8 +332,8 @@ export const smartSplitCaption = (text, firstLimit, nextLimit = 4000, maxChunks 
             if (str[i] === " " || str[i] === "\t") {
                 const leftToken = str.slice(0, i).split(/\s+/).pop() || "";
                 const rightToken = (str.slice(i + 1).match(/^\S+/) || [""])[0];
-                const leftClean = leftToken.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
-                const rightClean = rightToken.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
+                const leftClean = leftToken.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "");
+                const rightClean = rightToken.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "");
 
                 if (leftClean.length === 1 && rightClean.length === 1) continue;
                 return i;
@@ -730,7 +806,8 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
                 captionCandidates.push(baseCaption);
             }
 
-            const snippet = baseCaption
+            const normalizedBase = normalizeFbMarkdown(baseCaption);
+            const snippet = normalizedBase
                 .replace(/\.\.\.\s*$/, "")
                 .substring(0, 20)
                 .trim();
@@ -743,7 +820,7 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
                 if (lastPipeIndex !== -1) {
                     titleText = titleText.substring(0, lastPipeIndex).trim();
                 }
-                if (!snippet || titleText.includes(snippet)) {
+                if (!snippet || normalizeFbMarkdown(titleText).includes(snippet)) {
                     captionCandidates.push(titleText);
                 }
             }
@@ -753,18 +830,20 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
             let msgMatch;
             while ((msgMatch = messageRegex.exec(html)) !== null) {
                 const decodedMsg = decodeFbEntities(msgMatch[1]).trim();
-                if (snippet && decodedMsg.includes(snippet)) captionCandidates.push(decodedMsg);
+                if (snippet && normalizeFbMarkdown(decodedMsg).includes(snippet)) captionCandidates.push(decodedMsg);
             }
-            if (captionCandidates.length > 0) {
-                caption = captionCandidates.reduce((a, b) => (a.length > b.length ? a : b), "");
-                caption = caption.replace(/@(?=\S)/g, "@ ").replace(/#(?=\S)/g, "# ");
 
+            if (captionCandidates.length > 0) {
+                caption = normalizeFbMarkdown(captionCandidates.reduce((a, b) => (a.length > b.length ? a : b), ""));
+            }
+
+            if (caption) {
                 if (author && author !== "Không rõ") {
                     const authorParts = author.split(" • ");
                     for (const part of authorParts) {
                         const escapedPart = part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); // escape special characters
-                        const startRegex = new RegExp(`^${escapedPart}\\s*[-|:,]?\\s*`, "i"); // remove author, at the beginning
-                        const endRegex = new RegExp(`\\s*[-|:,]?\\s*${escapedPart}$`, "i"); // remove author, at the end
+                        const startRegex = new RegExp(`^${escapedPart}\\s*[-|:,]?\\s*`, "i"); // remove author at the beginning
+                        const endRegex = new RegExp(`\\s*[-|:,]?\\s*${escapedPart}$`, "i"); // remove author at the end
                         caption = caption.replace(startRegex, "").replace(endRegex, "").trim();
                     }
                     caption = caption.replace(/^[-|:,]\s*/, ""); // remove leading punctuation
@@ -864,7 +943,7 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
                 const { chunks, isTruncated } = smartSplitCaption(caption, FOLLOWUP_CHAR_LIMIT, FOLLOWUP_CHAR_LIMIT, MAX_CHUNKS);
                 chunks.forEach((chunk, idx) => {
                     const partLabel = chunks.length > 1 ? ` (${idx + 1}/${chunks.length})` : "";
-                    let msg = `📝 <b>Nội dung${partLabel}:</b>\n<i>${escapeTgHtml(chunk)}</i>`;
+                    let msg = `📝 <b>Nội dung${partLabel}:</b>\n<i>${formatCaptionToTgHtml(chunk)}</i>`;
                     if (isTruncated && idx === chunks.length - 1) msg += truncationMsg;
                     followUpTexts.push(msg);
                 });
@@ -873,12 +952,12 @@ export const fetchFacebookOgUrl = async (inputUrl, userDisplayContext = "") => {
                 const totalParts = chunks.length;
 
                 if (totalParts === 1) {
-                    resultText += `${captionText}\n<i>${escapeTgHtml(chunks[0])}</i>`;
+                    resultText += `${captionText}\n<i>${formatCaptionToTgHtml(chunks[0])}</i>`;
                     if (isTruncated) resultText += truncationMsg;
                 } else {
-                    resultText += `📝 <b>Nội dung (1/${totalParts}):</b>\n<i>${escapeTgHtml(chunks[0])}</i>`;
+                    resultText += `📝 <b>Nội dung (1/${totalParts}):</b>\n<i>${formatCaptionToTgHtml(chunks[0])}</i>`;
                     for (let i = 1; i < totalParts; i++) {
-                        let partMsg = `📝 <b>Nội dung (${i + 1}/${totalParts}):</b>\n<i>${escapeTgHtml(chunks[i])}</i>`;
+                        let partMsg = `📝 <b>Nội dung (${i + 1}/${totalParts}):</b>\n<i>${formatCaptionToTgHtml(chunks[i])}</i>`;
                         if (isTruncated && i === totalParts - 1) partMsg += truncationMsg;
                         followUpTexts.push(partMsg);
                     }
