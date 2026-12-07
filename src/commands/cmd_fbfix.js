@@ -37,7 +37,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                         if (!result) {
                             result = await fetchFacebookOgUrl(matchUrl[0], userDisplay);
                             if (!result.url) throw new Error(result.text); // if fetch fails, throw error
-                            if (kv && cacheKey) ctx.waitUntil(setKV(kv, cacheKey, result, 1800)); // post urls KV time-to-live
+                            if (kv && cacheKey) ctx.waitUntil(setKV(kv, cacheKey, result, 1800)); // record post URLs
                         }
 
                         let isMediaSentSuccess = false;
@@ -64,11 +64,18 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                                 quotaText = `\n\n📊 ${q.name} quota: Used ${q.used}${limitStr} (${q.attempt}/${q.total})`;
                             }
 
+                            let deadApiText = "";
+                            if (apiResult.deadApis?.length > 0) {
+                                const deadList = apiResult.deadApis.map((d) => `${d.name} (${d.reason})`).join(", ");
+                                deadApiText = `\n⚠️ <b>Dead API:</b> <code>${escapeTgHtml(deadList)}</code>`;
+                            }
+
                             let finalCaption = result.text;
                             if (apiResult.url) {
                                 finalCaption = finalCaption.replace(/(👤 <b>Nguồn:<\/b> <a href="[^"]+">.*?<\/a>)/, `$1 | <a href="${escapeTgHtml(apiResult.url)}">MEDIA</a>`);
                             }
                             if (quotaText) finalCaption += quotaText;
+                            if (deadApiText) finalCaption += deadApiText;
 
                             const MAX_TG_SIZE = 50 * 1024 * 1024; // upload limit for bots = 50MB
                             // if video size < 50MB, send video

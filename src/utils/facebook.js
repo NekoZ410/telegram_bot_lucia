@@ -1,5 +1,5 @@
 import { escapeTgHtml } from "./telegram.js";
-import { getKV, setKV } from "./kv.js";
+import { getKV, setKV, deleteKV } from "./kv.js";
 
 export const GET_VIDEO_APIS = [
     {
@@ -397,11 +397,37 @@ const buildApiRequest = (api, videoUrl, env) => {
 // helper: fetch video from api
 export const fetchVideoWithFallback = async (videoUrl, env) => {
     let errorLogs = [];
+    let deadApis = [];
     const totalApis = GET_VIDEO_APIS.length;
     const kv = env.telegram_bot_lucia_kv;
     const TOTAL_BUDGET_MS = 25000;
     const DEFAULT_API_TIMEOUT_MS = 5000;
+    const HARD_DEAD_STATUSES = new Set([401, 403, 404, 410]);
+    const MAX_CONSECUTIVE_FAILS = 3;
     const startTime = Date.now();
+
+    const recordApiFailure = async (apiName, reason, isHardDead = false) => {
+        const deadKey = `api_dead:${apiName}`;
+        const failKey = `api_fail:${apiName}`;
+
+        if (isHardDead) {
+            if (kv) await setKV(kv, deadKey, reason, 0); // ttl = 0 => permanent KV entry
+            deadApis.push({ name: apiName, reason });
+            return;
+        }
+
+        if (!kv) return;
+        const prevCount = parseInt((await getKV(kv, failKey, "text")) || "0", 10) || 0;
+        const nextCount = prevCount + 1;
+        if (nextCount >= MAX_CONSECUTIVE_FAILS) {
+            const deadReason = `Failed ${nextCount}x (${reason})`;
+            await setKV(kv, deadKey, deadReason, 0); // ttl = 0 => permanent KV entry
+            await deleteKV(kv, failKey);
+            deadApis.push({ name: apiName, reason: deadReason });
+        } else {
+            await setKV(kv, failKey, String(nextCount), 604800); // 7 days soft-fail window
+        }
+    };
 
     for (let i = 0; i < totalApis; i++) {
         const api = GET_VIDEO_APIS[i];
@@ -414,6 +440,18 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
             break;
         }
 
+        // skip permanently dead APIs
+        const deadKey = `api_dead:${api.name}`;
+        if (kv) {
+            const deadReason = await getKV(kv, deadKey, "text");
+            if (deadReason) {
+                deadApis.push({ name: api.name, reason: deadReason });
+                errorLogs.push(`Skipped Dead API (${api.name}: ${deadReason})`);
+                continue;
+            }
+        }
+
+        // skip exhausted quota APIs
         const quotaKey = `quota_out:${api.name}`;
         if (kv) {
             const isExhausted = await getKV(kv, quotaKey, "text");
@@ -444,7 +482,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
                 total: totalApis,
             };
             if ((quotaInfo.remaining !== "N/A" && quotaInfo.remaining <= 0) || response.status === 429) {
-                if (kv) await setKV(kv, quotaKey, "1", 2592000); // exhausted APIs KV time-to-live
+                if (kv) await setKV(kv, quotaKey, "1", 864000); // record exhausted APIs
                 errorLogs.push(`Quota Exceeded (${api.name})`);
                 continue;
             }
@@ -454,6 +492,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
                 let errorText = await response.text();
                 if (errorText.length > 500) errorText = errorText.substring(0, 500) + "...";
                 errorLogs.push(`[${response.status}] ${errorText} (${api.name})`);
+                await recordApiFailure(api.name, `HTTP ${response.status}`, HARD_DEAD_STATUSES.has(response.status)); // record permanently dead APIs
                 continue;
             }
 
@@ -461,6 +500,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
             const data = await response.json();
             if (data.success === false || data.ok === false || data.error === true || data.status === "error" || data.status === "fail") {
                 errorLogs.push(`API Returned Error Flag (${api.name})`);
+                await recordApiFailure(api.name, "Error Flag", false); // record API soft-fail counts
                 continue;
             }
 
@@ -503,14 +543,19 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
                 } catch (e) {}
             }
 
-            if (foundUrl) return { url: foundUrl, error: null, quota: quotaInfo, size: sizeBytes };
+            if (foundUrl) {
+                if (kv) await deleteKV(kv, `api_fail:${api.name}`); // clear API soft-fail counts
+                return { url: foundUrl, error: null, quota: quotaInfo, size: sizeBytes, deadApis };
+            }
             errorLogs.push(`Unknown JSON (${api.name}): ${JSON.stringify(data).substring(0, 100)}`);
+            await recordApiFailure(api.name, "Unknown JSON", false); // record API soft-fail counts
         } catch (error) {
             errorLogs.push(`Lỗi Mạng: ${error.message} (${api.name})`);
+            await recordApiFailure(api.name, error.name === "TimeoutError" ? "Timeout" : "Network Error", false); // record API soft-fail counts
         }
     }
 
-    return { url: null, error: errorLogs.join(" -> "), quota: null };
+    return { url: null, error: errorLogs.join(" -> "), quota: null, deadApis };
 };
 
 // main: fetch facebook og url and media list
