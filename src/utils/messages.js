@@ -1,12 +1,12 @@
 export const SYSTEM_DIALOGS = {
     syntaxErr: "⚠️ <b>Sai cú pháp!</b>",
     syntaxErrNotice: "Vui lòng sử dụng đúng cú pháp:",
+    sysErr: "❌ Lỗi hệ thống:",
+    crashErr: "❌ Lỗi sập hệ thống:",
     advanced: "🛠 <b>Nâng cao:</b>",
     tips: "💡 <b>Mẹo:</b>",
     replyRequired: "⚠️ Vui lòng <b>Reply (Trả lời)</b> vào tin nhắn bạn muốn thao tác!",
-    sysErr: "❌ Lỗi hệ thống:",
-    crashErr: "❌ Lỗi hệ thống (Crash):",
-    btnUnderstood: "Đã hiểu!",
+    btnUnderstood: "🗑️ Đã hiểu!",
     autoDelNotice: (sec) => `<b>[Thông báo sẽ tự động xoá sau ${sec}s.]</b>`,
 };
 
