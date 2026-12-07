@@ -444,7 +444,7 @@ export const fetchVideoWithFallback = async (videoUrl, env) => {
                 total: totalApis,
             };
             if ((quotaInfo.remaining !== "N/A" && quotaInfo.remaining <= 0) || response.status === 429) {
-                if (kv) await setKV(kv, quotaKey, "1", 86400); // KV lifetime
+                if (kv) await setKV(kv, quotaKey, "1", 2592000); // exhausted APIs KV time-to-live
                 errorLogs.push(`Quota Exceeded (${api.name})`);
                 continue;
             }

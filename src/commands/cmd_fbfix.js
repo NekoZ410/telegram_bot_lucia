@@ -37,7 +37,7 @@ export async function handleFbfix({ env, ctx, chatId, threadId, message, args })
                         if (!result) {
                             result = await fetchFacebookOgUrl(matchUrl[0], userDisplay);
                             if (!result.url) throw new Error(result.text); // if fetch fails, throw error
-                            if (kv && cacheKey) ctx.waitUntil(setKV(kv, cacheKey, result, 3600));
+                            if (kv && cacheKey) ctx.waitUntil(setKV(kv, cacheKey, result, 1800)); // post urls KV time-to-live
                         }
 
                         let isMediaSentSuccess = false;
