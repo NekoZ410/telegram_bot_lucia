@@ -3,7 +3,7 @@ import { handleInfo } from "./commands/cmd_info.js";
 import { handleFbfix } from "./commands/cmd_fbfix.js";
 import { handleHelp } from "./commands/cmd_help.js";
 import { handleQr } from "./commands/cmd_qr.js";
-import { handleMsgdel } from "./commands/cmd_msgdel.js";
+import { handlePrune } from "./commands/cmd_prune.js";
 import { callTelegramApi, setReaction, escapeTgHtml } from "./utils/telegram.js";
 
 const COMMAND_ROUTER = {
@@ -12,7 +12,7 @@ const COMMAND_ROUTER = {
     fbfix: handleFbfix,
     help: handleHelp,
     qr: handleQr,
-    msgdel: handleMsgdel,
+    prune: handlePrune,
 };
 
 export default {

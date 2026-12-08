@@ -40,10 +40,9 @@ export const COMMAND_SPECIFICS = {
         advanced1: "Có thể chèn ảnh tỷ lệ 1:1 (vuông) vào giữa để tạo logo cá nhân hoá (hỗ trợ cả <b>Gửi nhanh</b> và <b>Gửi dưới dạng tài liệu</b>).",
         tips1: "Sử dụng công cụ chỉnh sửa ảnh (crop) có sẵn của Telegram để cắt thành hình vuông trước khi gửi.",
     },
-    msgdel: {
-        usage1: "<code>/msgdel</code>",
-        desc1: "Xóa tin nhắn được chọn.",
-        usage2: "<code>/msgdel &lt;số/các số cách dấu phẩy, 1-10&gt;</code>",
-        desc2: "Xoá các ảnh theo số thứ tự trong album media, chỉ chấp nhận từ 1-10.",
+    prune: {
+        usage1: "<code>/prune</code>",
+        desc1: "Xóa tin nhắn được chọn của bản thân hoặc chính bot này.",
+        tips1: "Cần quyền <code>can_delete_messages</code> nếu là tin nhắn của người khác.",
     },
 };
