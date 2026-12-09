@@ -1,5 +1,5 @@
 import { callTelegramApi, setReaction, createInlineKeyboard, escapeTgHtml } from "../utils/telegram.js";
-import { SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
+import { COMMAND_SPECIFICS, SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 
 // helper: common formatting user info
 const formatUserSegment = ({ user, senderChat = null, includeLang = false }) => {
@@ -144,7 +144,9 @@ export async function handleInfo({ message, threadId, chatId, request, env, ctx 
                     segmentPermissions += `\n`;
                 }
 
-                infoText = segmentSender + segmentPositioning + segmentServer + segmentPermissions;
+                const segmentTips = `\n\n${SYSTEM_DIALOGS.tips} ${COMMAND_SPECIFICS.info.tips1}`;
+
+                infoText = segmentSender + segmentPositioning + segmentServer + segmentPermissions.trimEnd() + segmentTips;
             }
 
             // ===== send info =====

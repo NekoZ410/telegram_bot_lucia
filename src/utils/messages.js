@@ -28,7 +28,8 @@ export const COMMAND_SPECIFICS = {
     },
     info: {
         usage1: "<code>/info</code>",
-        desc1: "Xem thông tin từ bot.",
+        desc1: "Xem thông tin từ bot hoặc của người dùng.",
+        tips1: "Có thể <b>Reply (Trả lời)</b> vào tin nhắn của người khác để xem thông tin.",
     },
     fbfix: {
         usage1: "<code>/fbfix &lt;facebook_url&gt;</code>",
