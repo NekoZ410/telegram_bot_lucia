@@ -33,11 +33,11 @@ export const COMMAND_SPECIFICS = {
     },
     fbfix: {
         usage1: "<code>/fbfix &lt;facebook_url&gt;</code>",
-        desc1: "Trả về preview, ảnh hoặc video, kèm thông tin bài viết.",
+        desc1: "Trả về văn bản hoặc media, kèm preview nếu có thể.",
     },
     qr: {
         usage1: "<code>/qr &lt;nội dung&gt;</code>",
-        desc1: "Tạo mã QR từ văn bản, có thể thêm logo cá nhân hoá đi kèm.",
+        desc1: "Tạo mã QR từ văn bản, có thể thêm logo cá nhân hoá.",
         advanced1: "Có thể chèn ảnh tỷ lệ 1:1 (vuông) vào giữa để tạo logo cá nhân hoá (hỗ trợ cả <b>Gửi nhanh</b> và <b>Gửi dưới dạng tài liệu</b>).",
         tips1: "Sử dụng công cụ chỉnh sửa ảnh (crop) có sẵn của Telegram để cắt thành hình vuông trước khi gửi.",
     },
