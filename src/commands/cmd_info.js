@@ -4,6 +4,49 @@ import { SYSTEM_DIALOGS, REACTIONS } from "../utils/messages.js";
 export async function handleInfo({ message, threadId, chatId, request, env, ctx }) {
     ctx.waitUntil(setReaction(chatId, message.message_id, REACTIONS.success, env)); // feedback reaction
 
+    // ===== if reply to an user =====
+    const replyTo = message.reply_to_message;
+    const isRealReply = Boolean(replyTo) && !replyTo.forum_topic_created && replyTo.message_id !== threadId;
+    if (isRealReply) {
+        const targetChat = replyTo.sender_chat;
+        const targetUser = replyTo.from;
+
+        const name = escapeTgHtml(targetChat ? targetChat.title || "N/A" : `${targetUser?.first_name || ""} ${targetUser?.last_name || ""}`.trim() || "N/A");
+        const rawUsername = targetChat ? targetChat.username : targetUser?.username;
+        const username = rawUsername ? escapeTgHtml(`@${rawUsername}`) : "N/A";
+        const userId = targetChat ? targetChat.id : targetUser?.id || "N/A";
+        const isPremium = !targetChat && targetUser?.is_premium ? "True" : "False";
+        const isBot = !targetChat && targetUser?.is_bot ? "True" : "False";
+
+        const memberInfoText =
+            `🪬 <b>Em biết gì vể người này?</b>\n` +
+            `- Tên: ${name}\n` +
+            `- Username: ${username} | User ID: ${userId}\n` +
+            `- Mã ngôn ngữ ứng dụng: ${langCode}\n` +
+            `- Đã đăng ký Premium?: ${isPremium} | Là bot?: ${isBot}`;
+
+        // clean up messages button
+        const callbackDataPayload = `del_msg|${message.message_id}|${message.from.id}`;
+        const replyMarkup = createInlineKeyboard([[{ text: SYSTEM_DIALOGS.btnUnderstood, callback_data: callbackDataPayload }]]);
+
+        ctx.waitUntil(
+            (async () => {
+                const payload = {
+                    chat_id: chatId,
+                    text: memberInfoText,
+                    parse_mode: "HTML",
+                    reply_parameters: { message_id: message.message_id },
+                    reply_markup: replyMarkup,
+                };
+                if (threadId) payload.message_thread_id = threadId;
+
+                await callTelegramApi("sendMessage", payload, env);
+            })(),
+        );
+        return new Response("OK", { status: 200 });
+    }
+
+    // ===== if not reply to an user =====
     // pre-extract due to waitUntil async
     const from = message.from;
     const name = escapeTgHtml(`${from.first_name || ""} ${from.last_name || ""}`.trim() || "N/A");
